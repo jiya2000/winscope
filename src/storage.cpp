@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS process_samples(
  status TEXT NOT NULL, error TEXT NOT NULL,
  FOREIGN KEY(session_id,sequence) REFERENCES samples(session_id,sequence) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS process_identity ON process_samples(session_id,pid,created_ticks,sequence);
+CREATE INDEX IF NOT EXISTS process_timeline ON process_samples(session_id,sequence);
 PRAGMA user_version=1;
 )sql");
     } catch (...) {sqlite3_close(db_); db_=nullptr; throw;}

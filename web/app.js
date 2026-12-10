@@ -48,7 +48,7 @@ function renderProcesses() {
 function finding(title,text,warning=false) {const e=node('div',null,'finding'+(warning?' warning':''));e.append(node('strong',title),node('p',text));return e;}
 function renderReport(report) {
   state.report=report;const q=report.quality;
-  $('quality').textContent=number(q.stored_samples,0)+' stored / '+number(q.expected_samples,0)+' expected · '+q.missing_samples+' missing'+(q.provisional?' · provisional':'');
+  $('quality').textContent=number(q.stored_samples,0)+' stored / '+number(q.expected_samples,0)+' expected · '+q.missing_samples+' missing'+(q.provisional?' · provisional · report refreshes every 10 s':'');
   const target=$('findings');target.replaceChildren();
   if(report.session.status==='failed')target.append(finding('Capture failed','Only committed observations are available. Completeness and expected sample counts may be unknown.',true));
   if(report.session.simulated)target.append(finding('Simulated session','Synthetic values exercise the pipeline. They are not measurements of this device.',true));
@@ -89,8 +89,11 @@ async function refresh() {
     if(state.session && state.sessions.some(s=>s.id===state.session)){
       const requestedSession=state.session;
       const query='?session='+encodeURIComponent(requestedSession);
-      const [rows,processes,report]=await Promise.all([api('timeline'+query),api('processes'+query),api('report'+query)]);
-      if(state.session===requestedSession){renderTimeline(rows);state.rows=processes;renderProcesses();renderReport(report);}
+      const selected=state.sessions.find(s=>s.id===requestedSession);
+      const reportKey=requestedSession+':'+selected.stored_samples+':'+selected.status;
+      const needReport=!state.report || state.report.session.id!==requestedSession || (state.reportKey!==reportKey && (selected.status!=='recording' || Date.now()-(state.reportAt||0)>=10000));
+      const [rows,processes,report]=await Promise.all([api('timeline'+query),api('processes'+query),needReport?api('report'+query):Promise.resolve(null)]);
+      if(state.session===requestedSession){renderTimeline(rows);state.rows=processes;renderProcesses();if(report){renderReport(report);state.reportKey=reportKey;state.reportAt=Date.now();}}
     }
   }catch(error){notice(error.message);}finally{state.polling=false;}
 }
