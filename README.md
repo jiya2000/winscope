@@ -82,7 +82,7 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 python3 scripts/build.py --sanitize --test  # Unix: ASan + UBSan
 ```
 
-The GitHub Actions workflow defines Windows/Linux/macOS builds, integration tests, evidence artifacts, a native Windows capture smoke test and Linux sanitizers. Workflow execution remains to be verified after publishing.
+The GitHub Actions workflow defines Windows/Linux/macOS builds, integration tests, evidence artifacts, a native Windows capture smoke test and Linux sanitizers. Workflow execution remains to be verified after publishing. See [recorded local validation and experiment results](docs/validation-results.md).
 
 ## Design and limitations
 

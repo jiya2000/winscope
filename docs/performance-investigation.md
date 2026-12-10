@@ -59,7 +59,7 @@ In WPA:
 
 1. Open each ETL and inspect trace/event-loss diagnostics.
 2. Filter CPU Usage (Sampled) to `telemetry_bench.exe` and the workload interval.
-3. Load symbols for your Release binary (build with debug symbols if needed); inspect stacks and time spent writing, copying, synchronization and producer work.
+3. Load symbols for your Release binary (MSVC builds emit debug information and executable PDBs); inspect stacks and time spent writing, copying, synchronization and producer work.
 4. Inspect CPU Usage (Precise) for thread scheduling/wait analysis where the profile provides the needed events.
 5. If investigating file/disk I/O, choose an appropriate installed profile first. The CPU profile alone need not supply every I/O table. Distinguish file operations from physical disk operations.
 6. Record the evidence and limitations; do not equate fewer `fwrite` calls with proven physical disk savings.
