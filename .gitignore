@@ -1,0 +1,11 @@
+/build/
+/data/
+/artifacts/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+*.etl
+*.db
+*.db-wal
+*.db-shm
