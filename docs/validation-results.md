@@ -1,32 +1,24 @@
-# Recorded local validation
+# Recorded Python validation
 
-Initial validation host: macOS ARM64, Apple Clang 21.0.0, Python 3.9.6. Native Release-style fallback build used C++17 and `-O2 -Wall -Wextra -Wpedantic -Werror`.
+Validation host: macOS ARM64, Python 3.9.6, psutil 7.2.2. The application backend, collector and benchmark are Python; there is no native build in this version.
 
 | Check | Observed result |
 |---|---|
-| Native build and core tests | Passed |
-| AddressSanitizer + UndefinedBehaviorSanitizer build and core tests | Passed |
-| Python unit/integration suite | 9 tests passed |
-| Live HTTP suite | Skipped: execution sandbox forbids loopback socket binding |
-| JavaScript syntax | `node --check web/app.js` passed |
-| Python syntax | Compilation passed with a writable temporary bytecode cache |
-| Dashboard rendering | Opened frozen simulated-session fixture in Safari; inspected metrics, process data, findings and comparison layout |
-| Writer correctness | All paired outputs had matching SHA-256 and expected byte counts |
-| Windows collector/API execution | Not run on this host |
-| GitHub Actions | Defined; not run because repository publishing is blocked by connector write permissions |
-| WPR/WPA trace investigation | Guide supplied; no ETL captured or analyzed here |
+| Python unit/integration tests | 29 passed, including in-memory HTTP handler tests |
+| Real HTTP transport suite | Explicitly skipped: this execution sandbox forbids loopback socket binding |
+| Real psutil capture | Three system samples, two valid CPU deltas, memory/disk measurements, no queue drops or missed intervals |
+| Process visibility on this host | Full enumeration denied by sandbox; reported partial status and self-only fallback verified |
+| Process behavior fixtures | PID reuse, access-denied/exit races, Windows-style private memory and unsupported fields tested |
+| SQLite | NULLs, transaction rollback, schema migration, unknown schema rejection tested |
+| Failure/shutdown behavior | Writer/sampler failures, graceful stop, slow-storage drops tested |
+| Python/JavaScript syntax | Compilation and `node --check web/app.js` passed |
+| Benchmark correctness | Identical paired outputs and expected byte counts verified |
+| Windows execution | Not performed on this macOS host |
+| CI for Python rewrite | Configured for Windows/Linux/macOS, Python 3.9/3.12; no successful remote run claimed here |
+| WPR/WPA | Documented workflow; no Windows ETL captured or analyzed here |
 
-## Recorded writer experiment
+The HTTP handler tests exercise the actual request parser, assets, Host/Origin checks and control tokens through an in-memory socket fixture. They do not substitute for a real browser/network lifecycle test.
 
-Five interleaved paired trials, 100,000 records per writer, 256 bytes per record, maximum batch 64, queue capacity 4096. OS-cache flush semantics; no durability, Windows device, or power claim.
+Only synthetic workload evidence is committed; raw real-host process telemetry remains excluded from Git. The writer experiment records Python, OS, CPU count, Git state and a source hash. It includes Python queue/GIL overhead and measures flush-to-OS-cache completion, not durable writes. A throughput increase must be assessed alongside CPU and p95 latency.
 
-| Median metric | Synchronous | Batched |
-|---|---:|---:|
-| Records / second | 728,982.969 | 7,114,420.803 |
-| Process CPU seconds | 0.135234 | 0.019545 |
-| Record p95 completion latency, microseconds | 2.625 | 862.291 |
-| Write + flush calls | 100,000 | 1,563 |
-
-This workload exhibits a throughput/latency tradeoff: batching completes the stream faster and uses fewer CPU seconds, while queued records experience greater tail latency. Results depend on this host, workload, OS cache, arrival pattern and instrumentation. They do not demonstrate a Windows optimization or a diagnosed production problem.
-
-[Raw trials, environment, commit and executable hash](evidence/macos-writer-experiment.json) are included so the result can be inspected rather than inferred from a claimed speedup. The recorded commit identifies the source state when the experiment ran; subsequent changes do not retroactively change that result.
+Current experiment evidence will be stored under `docs/evidence/`. Results under `docs/history/` belong to the retired C++ implementation and do not apply to Python.

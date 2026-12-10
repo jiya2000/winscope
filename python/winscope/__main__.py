@@ -3,6 +3,8 @@ import csv
 import json
 import sqlite3
 import sys
+import signal
+import threading
 from pathlib import Path
 from . import analysis
 
@@ -29,12 +31,36 @@ def main():
     d.add_argument('--confirm', required=True, help='Repeat the session ID to delete it')
     s = commands.add_parser('serve')
     s.add_argument('--port', type=int, default=8765)
-    s.add_argument('--collector', type=Path)
     s.add_argument('--simulate', action='store_true')
+    r = commands.add_parser('record', help='Collect system telemetry into SQLite')
+    r.add_argument('--duration', type=int, default=60)
+    r.add_argument('--interval', type=int, default=1000)
+    r.add_argument('--simulate', action='store_true')
+    r.add_argument('--no-processes', action='store_true')
+    r.add_argument('--session')
+    r.add_argument('--stop-file', type=Path)
+    r.add_argument('--queue-capacity', type=int, default=32)
+    r.add_argument('--storage-delay-ms', type=int, default=0, help='Slow storage for a bounded failure test')
     a = p.parse_args()
+    if a.command == 'record':
+        from .recording import record
+        stop = threading.Event()
+        previous = {}
+        def request_stop(*_):
+            stop.set()
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            previous[signum] = signal.signal(signum, request_stop)
+        try:
+            result = record(a.db, a.duration, a.interval, a.simulate, not a.no_processes,
+                            a.session, a.stop_file, a.queue_capacity, a.storage_delay_ms, stop)
+            print(json.dumps(vars(result)))
+        finally:
+            for signum, handler in previous.items():
+                signal.signal(signum, handler)
+        return
     if a.command == 'serve':
         from .server import serve
-        return serve(a.db, a.port, a.collector, a.simulate)
+        return serve(a.db, a.port, a.simulate)
     if a.command == 'delete':
         import sqlite3
         if a.confirm != a.session:
@@ -80,7 +106,7 @@ def main():
 def cli():
     try:
         main()
-    except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+    except (OSError, ValueError, KeyError, sqlite3.Error, RuntimeError) as exc:
         print('winscope:', exc, file=sys.stderr)
         sys.exit(1)
 

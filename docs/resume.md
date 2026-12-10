@@ -1,24 +1,21 @@
-# Resume positioning
+# Python resume positioning
 
-Use completed and verified capabilities only. Native Windows behavior still needs target-machine validation; do not claim ETW trace analysis until you have opened and analyzed real traces.
+**WinScope — System Performance Diagnostics Toolkit** | GitHub
 
-## Project heading
+Python, psutil, SQLite, JavaScript
 
-**WinScope — Windows Performance Diagnostics Toolkit**  
-C++17, Win32 API, PDH, SQLite, Python, JavaScript
+Use after reviewing and understanding the corresponding implementation:
 
-## Bullets after Windows validation
+- Built a Python telemetry toolkit using psutil to collect CPU, memory, process and disk activity, with explicit handling of unavailable metrics and process lifecycle changes.
+- Designed a bounded asynchronous pipeline with transactional SQLite recording, sample-loss accounting and graceful shutdown.
+- Developed a local dashboard with process-level monitoring, session comparisons and statistical reports using mean, peak and p95 measurements.
 
-- Built a Windows diagnostics tool in C++ to collect system CPU, physical memory, process and disk telemetry through Win32 APIs and PDH.
-- Designed a bounded asynchronous collection pipeline with transactional SQLite recording, explicit sample-loss accounting and graceful shutdown.
-- Developed a local dashboard and session reports with process-level analysis, sustained-load findings, nearest-rank p95 statistics and before/after comparisons.
+A testing-focused alternative, after the suite passes:
 
-Replace a general bullet with a specific measured optimization only when you have repeatable Windows results:
+- Validated telemetry calculations, PID reuse, storage rollback, queue backpressure and shutdown through automated unit and integration tests.
 
-- Investigated [specific behavior] using [actual tools used] and implemented [specific change], improving [measured metric] while validating [correctness and relevant tradeoff].
+Add a Windows-specific claim only after running the application on Windows. The application is Windows-targeted but initial real collection was validated on macOS, with restricted process enumeration disclosed. Do not claim direct Win32/PDH implementation, ETW parsing, native C++ development, power savings or a measured Windows optimization.
 
-Report both throughput and latency when discussing the batched writer. Local macOS synthetic-workload results do not establish Windows improvement, disk durability, battery gains or production impact.
+Add a numerical optimization bullet only from a reproducible run, naming the measured workload and relevant latency tradeoff. Historical C++ experiment numbers do not apply to Python.
 
-## Interview evidence
-
-Be ready to explain kernel-includes-idle CPU accounting; per-machine normalization; PID reuse; working set versus private commit; process I/O versus disk I/O; why missing is not zero; queue backpressure versus drops; writer failure and transactional rollback; provisional live quality; sampled thresholds; and why a benchmark speedup does not by itself identify a system bottleneck.
+See [interview preparation](interview-guide.md) and explain the code in your own words before listing it as completed work.

@@ -67,7 +67,7 @@ function syncSessions(sessions) {
     for(const id of ['session','baseline','candidate']){
       const select=$(id),previous=select.value;select.replaceChildren();
       if(!sessions.length)select.append(new Option('No sessions yet',''));
-      for(const s of sessions){const date=new Date(s.started_utc_ms).toLocaleString();select.append(new Option(date+' · '+(s.simulated?'SIM':'WIN')+' · '+s.status+' · '+s.id.slice(-6),s.id));}
+      for(const s of sessions){const date=new Date(s.started_utc_ms).toLocaleString();select.append(new Option(date+' · '+(s.simulated?'SIM':(s.platform || 'OS'))+' · '+s.status+' · '+s.id.slice(-6),s.id));}
       if(sessions.some(s=>s.id===previous))select.value=previous;
     }
     state.signature=signature;
@@ -80,7 +80,7 @@ async function refresh() {
   if(state.polling)return;state.polling=true;
   try{
     const control=await api('state');
-    $('mode').textContent=control.simulated?'SIMULATION MODE':'WINDOWS COLLECTION';$('mode').classList.toggle('simulated',control.simulated);
+    $('mode').textContent=control.simulated?'SIMULATION MODE':(control.platform || 'SYSTEM').toUpperCase()+' · PYTHON';$('mode').classList.toggle('simulated',control.simulated);
     notice(control.last_exit ? 'Collector exited with code '+control.last_exit+'. Inspect the collector log in the data directory.' : control.simulated?'Simulation is enabled. All generated telemetry is synthetic and explicitly labelled.':'');
     $('start').disabled=control.recording;$('stop').disabled=!control.recording;
     $('record-dot').classList.toggle('live',control.recording);$('record-status').textContent=control.recording?'Recording session':'Ready to record';

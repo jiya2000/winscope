@@ -1,56 +1,65 @@
-# Validation
+# Python validation
 
-## Automated
-
-```sh
-python3 scripts/build.py --test
-python3 -m unittest discover -s tests -p 'test_*.py' -v
-python3 scripts/experiment.py --runs 3 --records 20000
-```
-
-On Unix with Clang/GCC:
+Install requirements, then run:
 
 ```sh
-python3 scripts/build.py --sanitize --test
+python -m unittest discover -s tests -p "test_*.py" -v
+python scripts/experiment.py --runs 3 --records 20000
 ```
 
-A sanitizer build replaces the binaries in `build/`; rebuild Release before recording performance evidence. Sanitizer timing is not a performance result.
+No native executable or compilation step is used.
 
-Native tests exercise CPU accounting, invalid deltas, normalization, queue capacity, closure, blocked producer wakeup, concurrent ordering, synthetic baseline handling, SQLite NULLs and transaction rollback. Assertions use an explicit check macro and remain enabled in Release.
+## What the tests cover
 
-Python tests run the real native simulation binary against temporary databases. They validate report round trips, read-only access, process collection toggles, graceful controller stop, bounded queue pressure, accounting identities, exports, threshold gaps and percentile semantics.
+- CPU field accounting, invalid counter resets, logical-CPU normalization, baseline initialization and monotonic byte rates.
+- Process identity and PID reuse, inaccessible/exited processes, self-only fallback when enumeration is denied, and unsupported private-memory/I/O fields.
+- SQLite NULL preservation, whole-batch rollback, additive v1-to-v2 migration and rejection of unknown future schemas.
+- A real Python recording subprocess, SQLite/report round trips, process collection toggles, exports and implementation/platform comparison rules.
+- Graceful stop, full-queue loss accounting, sampler failure and writer failure without hanging shutdown.
+- Nearest-rank percentiles and sustained windows that break across missing observations/gaps.
+- Synchronous and batched writer byte-for-byte correctness, bounded capacity, a partial final batch, and refusal to overwrite existing files.
+- In-memory HTTP request parsing, assets, Host/Origin restrictions and mutation tokens without requiring a socket bind.
+- Real HTTP transport, invalid parameters and a short recording/report lifecycle on hosts that permit loopback binding.
 
-HTTP tests start a real local service and check static assets, local Host/Origin rules, control-token requirements, invalid capture parameters, and a complete short capture/report. They skip with an explicit reason if the host prohibits loopback binding. A skip is not an HTTP pass.
+Real HTTP tests explicitly skip when the host prohibits loopback sockets. A skip is not an HTTP pass. CI is configured to run the suite and a real psutil capture on Windows/Linux/macOS using Python 3.9 and 3.12. Configured jobs are not evidence that those jobs have run.
 
-The writer experiment verifies output length and paired SHA-256 equality. It preserves every run rather than asserting a hardware-specific speedup.
+## Real capture smoke test
 
-GitHub Actions configures native builds on Windows/Linux/macOS and sanitizers on Linux. The Windows job also performs a real 5-second capture and checks completed session state, CPU deltas, physical memory and accessible process instances. PDH availability is reported, not assumed.
+```sh
+python scripts/winscope.py --db artifacts/smoke.db record --duration 5 --session smoke
+python scripts/verify_capture.py artifacts/smoke.db smoke
+```
 
-## Manual Windows checks before a portfolio claim
+On Windows, use `verify_windows.py` to additionally require a Windows host. These assertions check basic data presence and accounting, not scientific accuracy or a complete device-performance validation.
+
+## Manual Windows checks
 
 | Check | Evidence |
 |---|---|
-| Idle capture, 10 minutes | Expected cadence, missing sample count, collector CPU/memory |
-| Bounded CPU workload | CPU trend rises during workload and falls afterward |
-| Touched-memory workload | Available memory / process memory move in expected directions |
-| Process churn | No crash; exited/inaccessible process data is missing or partial |
-| Protected processes without elevation | Access failures visible; other metrics continue |
-| 30-minute capture | Bounded resident memory, expected storage growth, readable session |
-| Slow storage injection | Queue drops explicitly counted; gaps break findings |
-| Dashboard desktop and narrow viewport | Readable charts/table, no clipped controls, visible simulation label |
-| Ctrl+C / dashboard Stop | Writer drains and session finishes |
-| WPR/WPA case study | Actual ETL, selected stacks/interval, loss diagnostics, justified conclusion |
+| Idle capture, 10 minutes | Cadence, gaps, collector CPU/resident memory |
+| CPU workload | CPU rises and falls with the workload |
+| Touched memory | System/process memory moves in expected directions |
+| Process churn | No crash; exits and access errors are explicit |
+| Protected process without elevation | Failure remains local to that process/metric |
+| Long capture, 30 minutes | Bounded memory, expected database growth, readable session |
+| Slow storage | Queue drops count correctly; gaps break findings |
+| Dashboard desktop/narrow viewport | Readable charts, table/controls, correct OS/simulation labels |
+| Stop/Ctrl+C | Writer drains and final metadata is written |
+| WPR/WPA case study | Real ETL, process/interval, loss diagnostics and justified conclusion |
 
-To inject slow storage in a disposable session:
+Bounded slow-storage injection:
 
 ```sh
-build/winscope --simulate --duration 10 --queue-capacity 1 --storage-delay-ms 2400 --session queue-pressure
+python scripts/winscope.py record --simulate --duration 10 --queue-capacity 1 --storage-delay-ms 2400 --session queue-pressure
 ```
 
-On Windows use `build/Release/winscope.exe`.
+## Preview without sockets
 
-## Current host limitations
+```sh
+python scripts/winscope.py --db data/preview-python.db record --simulate --duration 3 --session preview
+python scripts/preview.py --db data/preview-python.db --session preview
+```
 
-Initial development happened on macOS ARM64. Portable native compilation, core tests, sanitizers, Python lifecycle/analysis integration and the writer experiment were run here. The execution sandbox blocks loopback binding, so the HTTP suite skips on this host. Windows-specific compilation/runtime, PDH behavior, live browser/HTTP integration and ETL analysis must be verified on a Windows machine or CI. The presence of a workflow is not evidence that it has run.
+Open `artifacts/dashboard-preview.html`. Frozen API fixtures exercise frontend rendering; start/stop is disabled through an explanatory error. Only simulated sessions are accepted by the preview generator.
 
-An offline dashboard fixture generated from a native simulated session was opened in Safari for layout review. This verifies frontend rendering against frozen API data, not the live HTTP transport. Generate one with `python3 scripts/preview.py --db data/preview.db --session preview`; only simulated sessions are accepted.
+See [recorded results](validation-results.md) for what actually ran. Historical C++ tests/results are not counted as Python validation.

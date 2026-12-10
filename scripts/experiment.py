@@ -9,6 +9,8 @@ import statistics
 import subprocess
 import tempfile
 import time
+import sys
+import os
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -23,20 +25,14 @@ def fingerprint(path):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--binary', type=pathlib.Path)
     p.add_argument('--runs', type=int, default=5)
     p.add_argument('--records', type=int, default=100000)
     p.add_argument('--batch-size', type=int, default=64)
     p.add_argument('--capacity', type=int, default=4096)
     p.add_argument('--output', type=pathlib.Path, default=ROOT/'artifacts/experiment.json')
     a = p.parse_args()
-    if not 2 <= a.runs <= 30 or not 1 <= a.records <= 10000000:
-        p.error('Use 2..30 runs and 1..10000000 records')
-    binary = a.binary or ROOT/'build'/('telemetry_bench.exe' if platform.system() == 'Windows' else 'telemetry_bench')
-    if not binary.exists():
-        binary = ROOT/'build/Release/telemetry_bench.exe'
-    if not binary.exists():
-        p.error('Build telemetry_bench first')
+    if not 2 <= a.runs <= 30 or not 1 <= a.records <= 1000000:
+        p.error('Use 2..30 runs and 1..1000000 records')
     a.output.parent.mkdir(parents=True, exist_ok=True)
     trials = []
     # Outputs share a filesystem; reverse order every run to reduce order bias.
@@ -47,7 +43,7 @@ def main():
             hashes = []
             for mode in modes:
                 output = root / ('%d-%s.bin' % (run, mode))
-                command = [str(binary.resolve()), '--mode', mode, '--records', str(a.records),
+                command = [sys.executable, str(ROOT/'scripts/benchmark.py'), '--mode', mode, '--records', str(a.records),
                            '--batch-size', str(a.batch_size), '--capacity', str(a.capacity), '--output', str(output)]
                 result = json.loads(subprocess.check_output(command, text=True))
                 if output.stat().st_size != a.records * 256 or result['records'] != a.records:
@@ -61,12 +57,21 @@ def main():
     keys = ['records_per_second', 'cpu_seconds', 'latency_p95_us', 'write_flush_calls']
     medians = {mode: {key: statistics.median(t[key] for t in trials if t['mode'] == mode) for key in keys}
                for mode in ['sync', 'batched']}
-    report = dict(environment=dict(platform=platform.platform(), python=platform.python_version(),
-                                   logical_processors=__import__('os').cpu_count(), timestamp_utc=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-                                   binary_sha256=fingerprint(binary), git_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()),
+    source_hash = hashlib.sha256()
+    for path in sorted((ROOT/'python/winscope').glob('*.py')) + [ROOT/'scripts/benchmark.py', ROOT/'scripts/experiment.py']:
+        source_hash.update(str(path.relative_to(ROOT)).encode())
+        source_hash.update(path.read_bytes())
+    try:
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True, stderr=subprocess.DEVNULL).strip()
+        dirty = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT, text=True))
+    except (OSError, subprocess.CalledProcessError):
+        commit, dirty = None, None
+    report = dict(implementation='python', environment=dict(platform=platform.platform(), python=platform.python_version(),
+                                   logical_processors=os.cpu_count(), timestamp_utc=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                                   source_sha256=source_hash.hexdigest(), git_commit=commit, worktree_dirty=dirty),
                   configuration=dict(runs=a.runs, records=a.records, batch_size=a.batch_size, capacity=a.capacity),
                   correctness='All paired outputs have identical SHA-256 and expected byte counts.',
-                  semantics='Saturated synthetic producer. Completion means fwrite + fflush to OS cache, not durable disk commit. Latency includes queue backpressure; batching is opportunistic up to the configured limit. No power measurement.',
+                  semantics='Saturated synthetic producer. Completion means Python file.write + flush to OS cache, not durable disk commit. Latency includes queue backpressure; batching is opportunistic up to the configured limit. Includes Python queue, thread and GIL overhead. No power measurement.',
                   medians=medians, trials=trials)
     a.output.write_text(json.dumps(report, indent=2)+'\n', encoding='utf-8')
     markdown = ['# Telemetry writer experiment', '', report['semantics'], '', report['correctness'], '',

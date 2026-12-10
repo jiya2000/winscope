@@ -1,83 +1,78 @@
-# Repeatable optimization investigation
+# Python optimization experiment
 
 ## Question
 
-Does moving per-record synchronous telemetry writes to a bounded asynchronous writer with opportunistic batching improve throughput, and what happens to CPU cost and record-completion latency?
+Does moving per-record synchronous telemetry writes to a bounded asynchronous writer with opportunistic batching improve throughput, and what does it cost in CPU and record-completion latency?
 
-The repository contains both implementations of the same deterministic workload. This is a controlled engineering experiment with a deliberately simple baseline, not a discovered defect in Windows or a real production application.
+Both implementations are Python and generate identical deterministic records. This is a controlled experiment with a simple baseline, not a discovered defect in Windows or a production application.
 
-## Run it
-
-Build Release, then:
-
-```powershell
+```sh
 python scripts/experiment.py --runs 5 --records 100000 --batch-size 64 --capacity 4096
 ```
 
-The script alternates execution order, uses a separate output file for each trial on the same filesystem, verifies the expected byte count and paired SHA-256 hashes, removes the large temporary outputs, and saves every trial in `artifacts/experiment.json`. `artifacts/experiment.md` summarizes medians. It records the OS, processor count, binary hash and Git commit. Keep the worktree clean when recording evidence; the binary hash identifies the actual executable even if built from uncommitted changes.
+The runner alternates order, creates outputs on the same filesystem, checks byte counts and paired SHA-256 hashes, saves every trial, and summarizes medians. Environment metadata records Python, OS, CPU count, source hash, Git commit and dirty-worktree status. It also works from a source ZIP without Git metadata. Use a clean worktree for final evidence.
 
-Try batch limits 1, 16, 64 and 256 with separate output report names. These are limits, not guaranteed batch sizes: the consumer drains whatever is already queued. Capacity bounds queued records; the consumer additionally holds at most one batch. The producer blocks when the queue fills, preserving every record.
+Try maximum batch sizes 1, 16, 64 and 256 with different report paths (`--output artifacts/batch-16.json`). The consumer opportunistically drains already-queued records rather than waiting to fill a batch. Capacity bounds the queue; the consumer additionally holds at most one batch.
 
-## Definitions
+## Measurement definitions
 
-- Each record is 256 deterministic bytes with a sequence number and newline.
-- The producer is saturated, not a simulation of a specific production arrival rate.
-- Synchronous: generate, `fwrite`, `fflush`, observe completion, repeat.
-- Batched: generate, enqueue (blocking on backpressure), consumer batches, `fwrite`, `fflush`, observe completion.
-- Throughput = total records / measured wall time, including thread startup/drainage in the batched case.
-- CPU seconds = process user + kernel CPU time, covering all threads.
-- Record latency = creation to the flush completing, including enqueue backpressure and waiting in the queue.
-- Flush completion means handed to the OS cache. There is no `fsync`/`FlushFileBuffers`, so **no durable-disk latency or durability claim**.
-- Both implementations retain per-record latency samples for percentile computation; this measurement overhead affects absolute results. Record counts are bounded.
+- Fixed 256-byte records: sequence number, deterministic padding, newline.
+- Synchronous: create, write, flush, observe completion, repeat.
+- Batched: create, enqueue (blocking when full), consumer batches/writes/flushes, observe completion.
+- Completion = Python `file.write()` and `flush()` have returned. No `fsync` or Windows `FlushFileBuffers`, so no durable-disk latency or durability claim.
+- Throughput = records / wall time. Batched wall time includes thread start and drainage.
+- Process CPU time covers all threads through `time.process_time()`.
+- Record latency runs from creation through flush completion, including queue backpressure and queue waiting.
+- The saturated producer is not a realistic model of every telemetry arrival pattern.
+- Both variants retain latency samples; record count is bounded and instrumentation affects absolute performance.
+- Queue locks, Python object allocation, thread scheduling and the GIL are real costs in the candidate implementation. Fewer write calls do not guarantee a speedup.
 
-A higher throughput can coincide with worse p95 latency. Report both. Output equality and bounded queue behavior are as important as speed. No minimum speedup is asserted by the tests; hardware, filesystem, caching and instrumentation affect results.
+Report throughput, CPU, p95 latency, correctness and variation together. Higher throughput with much worse record latency is a tradeoff, not an unconditional improvement. A slower candidate is still useful evidence if you can explain why batching did not help this workload.
 
-## Investigate on Windows with WPR/WPA
+## WPR/WPA investigation on Windows
 
-Install Windows Performance Toolkit through the Windows ADK. WPR records ETW traces; WPA analyzes them. WinScope does not implement an ETW consumer.
+Install Windows Performance Toolkit through Windows ADK. WPR records ETW; WPA analyzes it. WinScope does not parse ETW directly, and a Python implementation can use these external tools.
 
-Use an elevated terminal only when the chosen profile requires it. First inspect current WPR state and available profiles:
-
-```powershell
-wpr -status
-wpr -profiles
-```
-
-If another recording is active, leave it alone and coordinate before proceeding. For a short, opt-in capture, use a profile listed by your installation, for example CPU:
+Inspect `wpr -status` and `wpr -profiles` first. If another recording is active, leave it alone and coordinate. In a terminal elevated only if the selected profile requires it:
 
 ```powershell
 New-Item -ItemType Directory -Force artifacts | Out-Null
 wpr -start CPU -filemode
-# Run one sufficiently long trial here. Choose record count based on trial runtime.
-.\build\Release\telemetry_bench.exe --mode sync --records 1000000 --output artifacts\trace-sync.bin
-wpr -stop artifacts\sync.etl "WinScope synchronous writer"
+python scripts/benchmark.py --mode sync --records 1000000 --output artifacts/trace-sync.bin
+wpr -stop artifacts/sync.etl "WinScope Python synchronous writer"
 ```
 
-Stop and save promptly: file-mode recordings can grow without limit. Repeat separately for batched mode with matching parameters and a different output/ETL path. Do not overwrite an existing benchmark output. If capture fails, inspect WPR status and error output; do not cancel somebody else's session.
+Repeat separately for batched mode with the same record count/batch/capacity and different output names. The benchmark refuses to overwrite existing output files. Save/stop promptly: file-mode traces can grow without limit. Do not cancel someone else's recording.
 
 In WPA:
 
-1. Open each ETL and inspect trace/event-loss diagnostics.
-2. Filter CPU Usage (Sampled) to `telemetry_bench.exe` and the workload interval.
-3. Load symbols for your Release binary (MSVC builds emit debug information and executable PDBs); inspect stacks and time spent writing, copying, synchronization and producer work.
-4. Inspect CPU Usage (Precise) for thread scheduling/wait analysis where the profile provides the needed events.
-5. If investigating file/disk I/O, choose an appropriate installed profile first. The CPU profile alone need not supply every I/O table. Distinguish file operations from physical disk operations.
-6. Record the evidence and limitations; do not equate fewer `fwrite` calls with proven physical disk savings.
+1. Inspect trace quality and event-loss diagnostics.
+2. Filter to the benchmark's `python.exe` process and workload interval. Multiple Python processes may exist; use PID/time rather than name alone.
+3. Inspect CPU Usage (Sampled) and, where the profile supports it, CPU Usage (Precise) for thread/wait behavior.
+4. Native stacks can show interpreter, synchronization and OS activity. WPR/WPA alone does not automatically attribute cost to individual Python source lines; use Python profiling as a complementary tool when needed.
+5. Use an installed profile with the relevant File/Disk I/O events to investigate I/O. Do not assume the CPU profile provides every I/O table.
+6. Keep repeated untraced timing runs separate from explanatory trace captures because tracing itself changes overhead.
 
-Trace capture perturbs timing. Keep the primary untraced repeated benchmark separate from the trace used to explain mechanisms. Do not claim a resolved bottleneck solely from the benchmark summary.
+A complementary Python profile can be captured with:
+
+```powershell
+python -m cProfile -o artifacts/sync.prof scripts/benchmark.py --mode sync --records 100000 --output artifacts/profile-sync.bin
+python -m pstats artifacts/sync.prof
+```
+
+The main-thread `cProfile` invocation does not automatically profile all code in the worker thread; account for that before comparing profile totals. Timings from profiled and unprofiled runs are not interchangeable.
 
 ## Case-study template
 
-- Device / OS / CPU / RAM / storage and power mode:
-- Commit, binary hash, compiler, build type:
-- Workload, batch size, capacity, number of runs:
-- Baseline symptom and hypothesis:
-- Trace file and exact table / stack / interval inspected:
-- Implemented change:
-- Baseline and candidate medians, spread, and p95 latency:
-- Correctness and queue/shutdown validation:
-- Regressions / tradeoffs / remaining uncertainty:
+- Device, OS, CPU, RAM, storage, power mode:
+- Python/psutil version, source hash, clean commit:
+- Workload, runs, arrival pattern, batch size, capacity:
+- Hypothesis and observation:
+- Tool, trace/profile, interval inspected:
+- Change and correctness checks:
+- Baseline/candidate medians and spread, p95 latency:
+- Regressions, limitations and remaining uncertainty:
 
-A completed Windows case study must be supplied from a real run. No ETL evidence or Windows performance improvement is fabricated in this repository.
+No Windows ETL analysis is claimed until a real capture has been inspected. Historical C++ benchmark evidence is under `docs/history/` and is not a Python result.
 
-References: [WPR commands](https://learn.microsoft.com/en-us/windows-hardware/test/wpt/wpr-command-line-options), [CPU analysis in WPA](https://learn.microsoft.com/en-us/windows-hardware/test/wpt/cpu-analysis).
+References: [WPR commands](https://learn.microsoft.com/en-us/windows-hardware/test/wpt/wpr-command-line-options), [WPA CPU analysis](https://learn.microsoft.com/en-us/windows-hardware/test/wpt/cpu-analysis), [Python profiling](https://docs.python.org/3/library/profile.html).

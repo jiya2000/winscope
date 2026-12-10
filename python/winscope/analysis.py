@@ -36,7 +36,10 @@ def get_session(db, session_id):
     row = db.execute('SELECT * FROM sessions WHERE id=?', (session_id,)).fetchone()
     if row is None:
         raise KeyError('Session not found')
-    return dict(row)
+    session = dict(row)
+    session.setdefault('implementation', 'legacy-cpp')
+    session.setdefault('platform', 'unknown')
+    return session
 
 
 def timeline(db, session_id, limit=300):
@@ -127,14 +130,18 @@ def report(db, session_id, cpu_threshold=80.0, memory_threshold=10.0, sustained_
                 notes=['Statistics are sample-weighted; CPU is normalized to total machine capacity.',
                        'Threshold durations use consecutive above-threshold observations; gaps are excluded.',
                        'Process I/O includes file, network and device I/O; it is not physical-disk traffic.',
-                       'Working set is resident mapped memory; private bytes are a separate measurement.',
-                       'Disk throughput alone does not establish saturation.'])
+                       'Resident memory is psutil RSS; private bytes are Windows private commit when available. Unsupported fields stay NULL.',
+                       'Disk throughput alone does not establish saturation. Disk latency is unavailable in the Python collector.'])
 
 
 def compare(db, baseline_id, candidate_id):
     baseline, candidate = report(db, baseline_id), report(db, candidate_id)
     if baseline['session']['simulated'] != candidate['session']['simulated']:
-        raise ValueError('Cannot compare a simulated session with a Windows session')
+        raise ValueError('Cannot compare a simulated session with a real session')
+    if baseline['session']['implementation'] != candidate['session']['implementation']:
+        raise ValueError('Cannot compare sessions from different collector implementations')
+    if not baseline['session']['simulated'] and baseline['session']['platform'] != candidate['session']['platform']:
+        raise ValueError('Cannot compare real telemetry from different operating systems')
     changes = {}
     for key in baseline['metrics']:
         a, b = baseline['metrics'][key]['mean'], candidate['metrics'][key]['mean']

@@ -1,6 +1,0 @@
-{
-  "name": "winscope",
-  "version-string": "0.1.0",
-  "description": "Windows performance diagnostics and reproducible optimization experiments",
-  "dependencies": ["sqlite3"]
-}

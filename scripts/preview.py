@@ -27,7 +27,7 @@ def main():
             parser.error('Preview fixtures require a simulated session')
         report=analysis.report(db,args.session)
         payload={
-            '/api/state':dict(recording=False,simulated=True,session_id=args.session,last_exit=None),
+            '/api/state':dict(recording=False,simulated=True,session_id=args.session,platform=session.get('platform', 'unknown'),last_exit=None),
             '/api/sessions':[dict(session,stored_samples=report['quality']['stored_samples'])],
             '/api/timeline':analysis.timeline(db,args.session),
             '/api/processes':analysis.processes(db,args.session),

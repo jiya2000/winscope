@@ -11,9 +11,6 @@ sys.path.insert(0, str(ROOT/'python'))
 from winscope import analysis
 from winscope.server import Controller
 
-BINARY = ROOT/'build'/('winscope.exe' if sys.platform=='win32' else 'winscope')
-if not BINARY.exists():
-    BINARY = ROOT/'build/Release/winscope.exe'
 
 
 class MathTests(unittest.TestCase):
@@ -44,7 +41,7 @@ class IntegrationTests(unittest.TestCase):
         self.temp.cleanup()
 
     def capture(self, session, duration=1, extra=()):
-        subprocess.run([str(BINARY), '--simulate', '--db', str(self.path), '--session', session,
+        subprocess.run([sys.executable, str(ROOT/'scripts/winscope.py'), '--db', str(self.path), 'record', '--simulate', '--session', session,
                         '--duration', str(duration)] + list(extra), check=True, capture_output=True, timeout=30)
 
     def test_session_roundtrip_and_report(self):
@@ -94,6 +91,26 @@ class IntegrationTests(unittest.TestCase):
         finally:
             db.close()
 
+    def test_comparison_rejects_other_implementation_and_real_platform(self):
+        self.capture('second')
+        with sqlite3.connect(str(self.path)) as db:
+            db.execute("UPDATE sessions SET implementation='legacy-cpp' WHERE id='second'")
+        db = analysis.connect(self.path)
+        try:
+            with self.assertRaisesRegex(ValueError, 'implementations'):
+                analysis.compare(db, 'first', 'second')
+        finally:
+            db.close()
+        with sqlite3.connect(str(self.path)) as db:
+            db.execute("UPDATE sessions SET implementation='python-psutil',simulated=0")
+            db.execute("UPDATE sessions SET platform='Other OS' WHERE id='second'")
+        db = analysis.connect(self.path)
+        try:
+            with self.assertRaisesRegex(ValueError, 'operating systems'):
+                analysis.compare(db, 'first', 'second')
+        finally:
+            db.close()
+
     def test_process_collection_disabled(self):
         self.capture('no-processes', extra=['--no-processes'])
         db = analysis.connect(self.path)
@@ -103,7 +120,7 @@ class IntegrationTests(unittest.TestCase):
             db.close()
 
     def test_controller_graceful_stop_and_validation(self):
-        controller = Controller(self.path, BINARY, True)
+        controller = Controller(self.path, simulated=True)
         try:
             for values in [{'duration':0}, {'duration':'1'}, {'interval':100}, {'processes':'yes'}]:
                 with self.assertRaises(ValueError):

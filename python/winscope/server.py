@@ -1,11 +1,12 @@
 """Loopback-only HTTP control plane. No shell execution or third-party dependencies."""
 import json
 import mimetypes
-import os
 from pathlib import Path
 import secrets
 import sqlite3
 import subprocess
+import sys
+import platform
 import threading
 import time
 import uuid
@@ -17,10 +18,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Controller:
-    def __init__(self, db_path, binary, simulated):
+    def __init__(self, db_path, simulated=False):
         self.db_path = Path(db_path).resolve()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.binary = Path(binary).resolve()
         self.simulated = simulated
         self.lock = threading.RLock()
         self.child = None
@@ -28,6 +28,7 @@ class Controller:
         self.stop_path = None
         self.log = None
         self.last_exit = None
+        self.recovery_error = None
 
     def state(self):
         with self.lock:
@@ -35,9 +36,14 @@ class Controller:
                 self.last_exit = self.child.returncode
                 # Recover session metadata after a crash or forced process termination.
                 if self.db_path.exists():
-                    with sqlite3.connect(str(self.db_path), timeout=5) as db:
-                        db.execute('''UPDATE sessions SET status='failed', ended_utc_ms=?
-                                      WHERE id=? AND status='recording' ''', (int(time.time()*1000), self.session))
+                    try:
+                        with sqlite3.connect(str(self.db_path), timeout=5) as db:
+                            db.execute('''UPDATE sessions SET status='failed', ended_utc_ms=?
+                                          WHERE id=? AND status='recording' ''', (int(time.time()*1000), self.session))
+                    except sqlite3.Error as exc:
+                        # A corrupt or partially initialized DB must not trap
+                        # process control in a permanent recording state.
+                        self.recovery_error = str(exc)
                 self.child = None
                 if self.log:
                     self.log.close()
@@ -45,7 +51,7 @@ class Controller:
                 if self.stop_path:
                     self.stop_path.unlink(missing_ok=True)
             return dict(recording=self.child is not None, session_id=self.session,
-                        simulated=self.simulated, last_exit=self.last_exit)
+                        simulated=self.simulated, platform=platform.system(), implementation="python-psutil", last_exit=self.last_exit, recovery_error=self.recovery_error)
 
     def start(self, values):
         with self.lock:
@@ -58,11 +64,9 @@ class Controller:
                 raise ValueError('Interval must be 1000, 2000, or 5000 ms')
             if type(values.get('processes', True)) is not bool:
                 raise ValueError('processes must be boolean')
-            if not self.binary.is_file():
-                raise ValueError('Collector binary not found; build the project first')
             self.session = str(uuid.uuid4())
             self.stop_path = self.db_path.parent / ('.stop-'+self.session)
-            args = [str(self.binary), '--db', str(self.db_path), '--duration', str(duration),
+            args = [sys.executable, str(ROOT/'scripts/winscope.py'), '--db', str(self.db_path), 'record', '--duration', str(duration),
                     '--interval', str(interval), '--session', self.session, '--stop-file', str(self.stop_path)]
             if self.simulated:
                 args.append('--simulate')
@@ -76,6 +80,7 @@ class Controller:
                 self.log = None
                 raise
             self.last_exit = None
+            self.recovery_error = None
             return self.state()
 
     def stop(self):
@@ -100,15 +105,10 @@ class Controller:
             self.state()
 
 
-def serve(db_path, port=8765, collector=None, simulated=False):
+def serve(db_path, port=8765, simulated=False):
     if not 1024 <= port <= 65535:
         raise ValueError('Port must be between 1024 and 65535')
-    binary = collector or ROOT/'build'/('winscope.exe' if os.name == 'nt' else 'winscope')
-    if collector is None and os.name == 'nt' and not binary.exists():
-        binary = ROOT/'build/Release/winscope.exe'
-    if not simulated and os.name != 'nt':
-        raise ValueError('Real collection requires Windows; pass --simulate explicitly on other platforms')
-    controller = Controller(db_path, binary, simulated)
+    controller = Controller(db_path, simulated=simulated)
     token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
@@ -208,7 +208,7 @@ def serve(db_path, port=8765, collector=None, simulated=False):
 
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
     server.daemon_threads = True
-    print('WinScope: http://127.0.0.1:%d [%s]' % (port, 'SIMULATED' if simulated else 'WINDOWS'), flush=True)
+    print('WinScope: http://127.0.0.1:%d [%s]' % (port, 'SIMULATED' if simulated else platform.system()+' / psutil'), flush=True)
     try:
         server.serve_forever(poll_interval=.2)
     except KeyboardInterrupt:
