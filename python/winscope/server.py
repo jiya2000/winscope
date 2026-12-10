@@ -1,4 +1,5 @@
 """Loopback-only HTTP control plane. No shell execution or third-party dependencies."""
+from contextlib import closing
 import json
 import mimetypes
 from pathlib import Path
@@ -37,7 +38,7 @@ class Controller:
                 # Recover session metadata after a crash or forced process termination.
                 if self.db_path.exists():
                     try:
-                        with sqlite3.connect(str(self.db_path), timeout=5) as db:
+                        with closing(sqlite3.connect(str(self.db_path), timeout=5)) as db, db:
                             db.execute('''UPDATE sessions SET status='failed', ended_utc_ms=?
                                           WHERE id=? AND status='recording' ''', (int(time.time()*1000), self.session))
                     except sqlite3.Error as exc:

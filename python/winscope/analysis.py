@@ -7,9 +7,13 @@ from pathlib import Path
 def connect(path):
     uri = Path(path).resolve().as_uri() + '?mode=ro'
     db = sqlite3.connect(uri, uri=True, timeout=5)
-    db.row_factory = sqlite3.Row
-    db.execute('PRAGMA query_only=ON')
-    return db
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA query_only=ON')
+        return db
+    except BaseException:
+        db.close()
+        raise
 
 
 def percentile(values, quantile):

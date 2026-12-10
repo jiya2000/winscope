@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import pathlib
 import sqlite3
@@ -70,7 +71,7 @@ class IntegrationTests(unittest.TestCase):
                 analysis.report(db, 'missing')
         finally:
             db.close()
-        with sqlite3.connect(str(self.path)) as db:
+        with closing(sqlite3.connect(str(self.path))) as db, db:
             db.execute("UPDATE sessions SET simulated=0 WHERE id='second'")
         db = analysis.connect(self.path)
         try:
@@ -80,7 +81,7 @@ class IntegrationTests(unittest.TestCase):
             db.close()
 
     def test_failed_capture_remains_incomplete(self):
-        with sqlite3.connect(str(self.path)) as db:
+        with closing(sqlite3.connect(str(self.path))) as db, db:
             db.execute("UPDATE sessions SET status='failed', expected_samples=0 WHERE id='first'")
         db = analysis.connect(self.path)
         try:
@@ -93,7 +94,7 @@ class IntegrationTests(unittest.TestCase):
 
     def test_comparison_rejects_other_implementation_and_real_platform(self):
         self.capture('second')
-        with sqlite3.connect(str(self.path)) as db:
+        with closing(sqlite3.connect(str(self.path))) as db, db:
             db.execute("UPDATE sessions SET implementation='legacy-cpp' WHERE id='second'")
         db = analysis.connect(self.path)
         try:
@@ -101,7 +102,7 @@ class IntegrationTests(unittest.TestCase):
                 analysis.compare(db, 'first', 'second')
         finally:
             db.close()
-        with sqlite3.connect(str(self.path)) as db:
+        with closing(sqlite3.connect(str(self.path))) as db, db:
             db.execute("UPDATE sessions SET implementation='python-psutil',simulated=0")
             db.execute("UPDATE sessions SET platform='Other OS' WHERE id='second'")
         db = analysis.connect(self.path)

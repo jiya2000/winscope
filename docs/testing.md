@@ -14,6 +14,7 @@ No native executable or compilation step is used.
 - CPU field accounting, invalid counter resets, logical-CPU normalization, baseline initialization and monotonic byte rates.
 - Process identity and PID reuse, inaccessible/exited processes, self-only fallback when enumeration is denied, and unsupported private-memory/I/O fields.
 - SQLite NULL preservation, whole-batch rollback, additive v1-to-v2 migration and rejection of unknown future schemas.
+- Explicit connection closure on success and error paths, retaining references to expose leaks independently of garbage collection.
 - A real Python recording subprocess, SQLite/report round trips, process collection toggles, exports and implementation/platform comparison rules.
 - Graceful stop, full-queue loss accounting, sampler failure and writer failure without hanging shutdown.
 - Nearest-rank percentiles and sustained windows that break across missing observations/gaps.
@@ -21,7 +22,7 @@ No native executable or compilation step is used.
 - In-memory HTTP request parsing, assets, Host/Origin restrictions and mutation tokens without requiring a socket bind.
 - Real HTTP transport, invalid parameters and a short recording/report lifecycle on hosts that permit loopback binding.
 
-Real HTTP tests explicitly skip when the host prohibits loopback sockets. A skip is not an HTTP pass. CI is configured to run the suite and a real psutil capture on Windows/Linux/macOS using Python 3.9 and 3.12. Configured jobs are not evidence that those jobs have run.
+Real HTTP tests explicitly skip when the host prohibits loopback sockets. A skip is not an HTTP pass. CI is configured to run the suite and a real psutil capture on Windows/Ubuntu 24.04/macOS using Python 3.9 and 3.12. Configured jobs are not evidence that those jobs have run.
 
 ## Real capture smoke test
 

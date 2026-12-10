@@ -48,6 +48,8 @@ Try the slow-storage test. Check that stored + dropped + missed equals expected 
 
 Read `storage.py`, then `analysis.py`. A SQLite transaction makes a batch atomic. SQL parameters carry data safely; query structure is fixed by the application. The writer owns its connection because SQLite connections are thread-bound by default.
 
+A real Windows CI failure exposed an ownership mistake: `with sqlite3.connect(...)` commits or rolls back, but does not close the connection. The corrected short-lived paths use `with closing(sqlite3.connect(...)) as db, db:`: the inner connection context handles the transaction and the outer `closing` context releases the handle. Regression tests deliberately retain connection references, so they cannot pass merely because garbage collection happened to run.
+
 Reports use only valid measurements. Nearest-rank p95 is a percentile of the observed samples; p95 CPU utilization is different from p95 record-completion latency in the benchmark. A threshold signal requires a sustained window, and missing observations break it. High CPU is evidence of load, not automatically a bug.
 
 Try changing a report threshold through the CLI. Explain why comparing unmatched workloads cannot establish that an optimization caused the difference.

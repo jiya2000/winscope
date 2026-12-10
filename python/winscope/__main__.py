@@ -1,3 +1,4 @@
+from contextlib import closing
 import argparse
 import csv
 import json
@@ -65,7 +66,7 @@ def main():
         import sqlite3
         if a.confirm != a.session:
             p.error('--confirm must match the session ID')
-        with sqlite3.connect(Path(a.db).resolve().as_uri()+'?mode=rw', uri=True) as db:
+        with closing(sqlite3.connect(Path(a.db).resolve().as_uri()+'?mode=rw', uri=True)) as db, db:
             db.execute('PRAGMA foreign_keys=ON')
             row = db.execute('SELECT status FROM sessions WHERE id=?', (a.session,)).fetchone()
             if row is None:

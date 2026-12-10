@@ -1,3 +1,4 @@
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import sys
@@ -34,7 +35,7 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(rows,[(None,)])
 
     def test_schema_v1_migration_preserves_old_session_identity(self):
-        with sqlite3.connect(str(self.path)) as db:
+        with closing(sqlite3.connect(str(self.path))) as db, db:
             db.executescript(SCHEMA)
             db.execute('''INSERT INTO sessions(id,started_utc_ms,interval_ms,simulated,
                 processes_enabled,app_version,status) VALUES('legacy',1,1000,1,1,'0.1.0','completed')''')
@@ -48,7 +49,7 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(storage.db.execute('PRAGMA user_version').fetchone()[0],2)
 
     def test_unknown_future_schema_is_rejected(self):
-        with sqlite3.connect(str(self.path)) as db:
+        with closing(sqlite3.connect(str(self.path))) as db, db:
             db.execute('PRAGMA user_version=99')
         with self.assertRaises(ValueError):
             Storage(self.path)
@@ -57,7 +58,7 @@ class StorageTests(unittest.TestCase):
         with patch.object(Storage,'write_batch',side_effect=sqlite3.OperationalError('disk full')):
             with self.assertRaisesRegex(RuntimeError,'disk full'):
                 record(self.path,duration=3,simulated=True,session_id='failure')
-        with sqlite3.connect(str(self.path)) as db:
+        with closing(sqlite3.connect(str(self.path))) as db, db:
             self.assertEqual(db.execute("SELECT status FROM sessions WHERE id='failure'").fetchone()[0],'failed')
 
     def test_sampler_failure_drains_and_marks_failed(self):
@@ -66,7 +67,7 @@ class StorageTests(unittest.TestCase):
                 raise ValueError('collector failed')
         with self.assertRaisesRegex(ValueError,'collector failed'):
             record(self.path,simulated=True,session_id='bad',collector=BrokenCollector())
-        with sqlite3.connect(str(self.path)) as db:
+        with closing(sqlite3.connect(str(self.path))) as db, db:
             self.assertEqual(db.execute("SELECT status FROM sessions WHERE id='bad'").fetchone()[0],'failed')
 
     def test_preexisting_stop_does_not_deadlock_writer(self):
