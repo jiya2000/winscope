@@ -21,4 +21,17 @@ The HTTP handler tests exercise the actual request parser, assets, Host/Origin c
 
 Only synthetic workload evidence is committed; raw real-host process telemetry remains excluded from Git. The writer experiment records Python, OS, CPU count, Git state and a source hash. It includes Python queue/GIL overhead and measures flush-to-OS-cache completion, not durable writes. A throughput increase must be assessed alongside CPU and p95 latency.
 
-Current experiment evidence will be stored under `docs/evidence/`. Results under `docs/history/` belong to the retired C++ implementation and do not apply to Python.
+## Recorded Python experiment
+
+Five interleaved paired runs, 100,000 records per variant, maximum batch 64 and capacity 4096, from a clean Python source commit.
+
+| Median metric | Synchronous Python | Batched Python |
+|---|---:|---:|
+| Records / second | 450,459.074 | 485,368.958 |
+| Process CPU seconds | 0.219000 | 0.209189 |
+| p95 record completion, microseconds | 3.250 | 10,483.542 |
+| Write + flush calls | 100,000 | 1,563 |
+
+This host/workload showed a modest throughput increase with substantially worse record tail latency. That is a tradeoff to explain, not an unconditional optimization claim. The result includes Python queue/GIL overhead and does not establish any Windows improvement.
+
+[Raw Python trials and environment](evidence/python-macos-writer-experiment.json) and [summary](evidence/python-macos-writer-experiment.md) are preserved. Results under `docs/history/` belong to the retired C++ implementation and do not apply to Python.
