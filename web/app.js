@@ -26,7 +26,7 @@ function chart(id, rows, getter, color, maximum) {
 }
 function metric(id,value,unit) {$(id).replaceChildren(node('span',number(value)),node('small',unit));}
 function renderTimeline(rows) {
-  const last=rows[rows.length-1];if(!last)return;
+  const last=rows[rows.length-1];if(!last){for(const id of ['cpu-value','memory-value','disk-value'])$(id).textContent='—';for(const id of ['cpu-chart','memory-chart','disk-chart'])$(id).replaceChildren();$('memory-detail').textContent='No stored samples';$('disk-detail').textContent='No stored samples';$('collection-cost').textContent='';return;}
   metric('cpu-value',last.cpu_percent,'%');
   const memory=last.memory_total_bytes && last.memory_available_bytes != null ? (last.memory_total_bytes-last.memory_available_bytes)/last.memory_total_bytes*100 : null;
   metric('memory-value',memory,'%');
@@ -50,6 +50,7 @@ function renderReport(report) {
   state.report=report;const q=report.quality;
   $('quality').textContent=number(q.stored_samples,0)+' stored / '+number(q.expected_samples,0)+' expected · '+q.missing_samples+' missing'+(q.provisional?' · provisional':'');
   const target=$('findings');target.replaceChildren();
+  if(report.session.status==='failed')target.append(finding('Capture failed','Only committed observations are available. Completeness and expected sample counts may be unknown.',true));
   if(report.session.simulated)target.append(finding('Simulated session','Synthetic values exercise the pipeline. They are not measurements of this device.',true));
   if(q.missing_samples)target.append(finding('Collection gaps detected',q.dropped_samples+' queue drops · '+q.missed_intervals+' missed intervals. Missing intervals are excluded from threshold durations.',true));
   for(const alert of report.alerts)target.append(finding(alert.kind==='sustained_cpu'?'Sustained CPU load':'Low available memory',alert.interpretation,true));
@@ -86,9 +87,10 @@ async function refresh() {
     $('record-detail').textContent=control.recording?'Capture '+control.session_id.slice(0,8)+' · stored locally':'All sessions stay on this device.';
     syncSessions(await api('sessions'));
     if(state.session && state.sessions.some(s=>s.id===state.session)){
-      const query='?session='+encodeURIComponent(state.session);
+      const requestedSession=state.session;
+      const query='?session='+encodeURIComponent(requestedSession);
       const [rows,processes,report]=await Promise.all([api('timeline'+query),api('processes'+query),api('report'+query)]);
-      renderTimeline(rows);state.rows=processes;renderProcesses();renderReport(report);
+      if(state.session===requestedSession){renderTimeline(rows);state.rows=processes;renderProcesses();renderReport(report);}
     }
   }catch(error){notice(error.message);}finally{state.polling=false;}
 }

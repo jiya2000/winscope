@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cmath>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>

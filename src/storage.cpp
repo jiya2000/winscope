@@ -1,5 +1,6 @@
 #include "winscope/storage.hpp"
 #include <stdexcept>
+#include <type_traits>
 namespace winscope {
 namespace {
 void check(sqlite3* db,int code) {

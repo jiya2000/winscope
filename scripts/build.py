@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build with CMake, or the system C++ compiler on Unix when CMake is absent."""
 import argparse
+import os
 import pathlib
 import shutil
 import subprocess
@@ -14,7 +15,11 @@ a = p.parse_args()
 build = ROOT / 'build'
 build.mkdir(exist_ok=True)
 if shutil.which('cmake') and not a.sanitize:
-    subprocess.run(['cmake', '-S', str(ROOT), '-B', str(build), '-DCMAKE_BUILD_TYPE=Release'], check=True)
+    configure = ['cmake', '-S', str(ROOT), '-B', str(build), '-DCMAKE_BUILD_TYPE=Release']
+    if sys.platform == 'win32' and os.environ.get('VCPKG_ROOT', os.environ.get('VCPKG_INSTALLATION_ROOT')):
+        vcpkg_root = os.environ.get('VCPKG_ROOT', os.environ.get('VCPKG_INSTALLATION_ROOT'))
+        configure += ['-DCMAKE_TOOLCHAIN_FILE='+str(pathlib.Path(vcpkg_root)/'scripts/buildsystems/vcpkg.cmake'), '-DVCPKG_TARGET_TRIPLET=x64-windows']
+    subprocess.run(configure, check=True)
     subprocess.run(['cmake', '--build', str(build), '--config', 'Release', '--parallel'], check=True)
     if a.test:
         subprocess.run(['ctest', '--test-dir', str(build), '-C', 'Release', '--output-on-failure'], check=True)

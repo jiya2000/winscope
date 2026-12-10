@@ -103,7 +103,7 @@ def report(db, session_id, cpu_threshold=80.0, memory_threshold=10.0, sustained_
         GROUP BY pid,created_ticks ORDER BY mean_cpu_percent DESC LIMIT 10''', (session_id,))]
     process_errors = dict(db.execute('''SELECT status,COUNT(*) FROM process_samples
         WHERE session_id=? AND status!='valid' GROUP BY status''', (session_id,)).fetchall())
-    expected = session['expected_samples'] if session['status'] != 'recording' else (rows[-1]['sequence'] + 1 if rows else 0)
+    expected = max(session['expected_samples'], rows[-1]['sequence'] + 1 if rows else 0)
     alerts = []
     if cpu['sustained_windows']:
         alerts.append(dict(kind='sustained_cpu', evidence=cpu,
@@ -122,7 +122,8 @@ def report(db, session_id, cpu_threshold=80.0, memory_threshold=10.0, sustained_
                              missing_samples=max(0, expected-len(rows)),
                              dropped_samples=session['dropped_samples'], missed_intervals=session['missed_intervals'],
                              system_status_counts=status_counts, process_status_counts=process_errors,
-                             provisional=session['status'] == 'recording'),
+                             provisional=session['status'] != 'completed',
+                             incomplete=session['status'] != 'completed'),
                 notes=['Statistics are sample-weighted; CPU is normalized to total machine capacity.',
                        'Threshold durations use consecutive above-threshold observations; gaps are excluded.',
                        'Process I/O includes file, network and device I/O; it is not physical-disk traffic.',

@@ -9,3 +9,6 @@ __pycache__/
 *.db
 *.db-wal
 *.db-shm
+/vcpkg_installed/
+/.vs/
+/telemetry.bin

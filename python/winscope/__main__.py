@@ -1,6 +1,7 @@
 import argparse
 import csv
 import json
+import sqlite3
 import sys
 from pathlib import Path
 from . import analysis
@@ -76,9 +77,13 @@ def main():
         db.close()
 
 
-if __name__ == '__main__':
+def cli():
     try:
         main()
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
         print('winscope:', exc, file=sys.stderr)
         sys.exit(1)
+
+
+if __name__ == '__main__':
+    cli()
